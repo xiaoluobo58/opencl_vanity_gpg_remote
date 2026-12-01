@@ -1,13 +1,15 @@
 # opencl_vanity_gpg_remote
 
-使用 GPU（OpenCL）快速生成带有“靓号”的 PGP 密钥！本Fork在原项目的基础上增加了远程计算的支持，你现在可以租用AutoDL等廉价GPU服务器来算号了！这不会泄露你的私钥，程序只会发送公钥给远端GPU就行计算。  
+使用 GPU（OpenCL）快速生成带有“靓号”的 PGP 密钥！本Fork在原项目的基础上增加了远程计算的支持，你现在可以租用AutoDL等廉价GPU服务器来算号了！这不会泄露你的私钥，程序只会发送公钥给远端GPU进行计算。  
 
-本项目还增加了TUI支持，算号更加舒适便捷，运行```.\opencl_vanity_gpg.exe tui```以使用TUI模式。不加tui参数的话，则是和原版一样的运行方式
+本项目还增加了TUI之支持，算号更加舒适便捷，运行```.\opencl_vanity_gpg.exe tui```以使用TUI模式。不加tui参数的话，则是和原版一样的运行方式  
 
+<img width="1481" height="758" alt="SnowShot_2026-12-02_03-29-24" src="https://github.com/user-attachments/assets/92712cd1-ba88-4d7e-b924-d9627112ff4d" />  
 “靓号”指的是带有连号等特定格式的密钥指纹或 ID（例如以 `77777777` 结尾），具体介绍和生成原理请参见：
 
 - [一位 PGP 进步青年的科学算号实践](https://www.douban.com/note/763978955/)
 - [某科学的 PGP 算号指南](https://blog.dejavu.moe/posts/the-scientific-vanity-pgp-counting-guide/)
+
 
 ![](https://github.com/user-attachments/assets/e6364d93-fffe-4fcd-9857-b70155e6f476)
 
