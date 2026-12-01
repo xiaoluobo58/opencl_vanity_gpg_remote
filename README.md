@@ -5,7 +5,9 @@
 本项目还增加了TUI之支持，算号更加舒适便捷，运行```.\opencl_vanity_gpg.exe tui```以使用TUI模式。不加```tui```参数的话，则是和原版一样的运行方式  
 
 <img width="1481" height="758" alt="SnowShot_2026-12-02_03-29-24" src="https://github.com/user-attachments/assets/92712cd1-ba88-4d7e-b924-d9627112ff4d" />  
-***
+
+---
+
 “靓号”指的是带有连号等特定格式的密钥指纹或 ID（例如以 `77777777` 结尾），具体介绍和生成原理请参见：
 
 - [一位 PGP 进步青年的科学算号实践](https://www.douban.com/note/763978955/)
