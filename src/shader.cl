@@ -7,32 +7,13 @@
 #define FUTURE_MODE (0)
 #endif
 
-__kernel void vanity_sha1(__constant uint *hashdata, __global uint *result, const ulong iter, const uint max_time_range) {
+__kernel void vanity_sha1(__constant uint *hashdata, __global uint *result, const ulong count) {
     uint data[CHUNK * 16];
     for (uint i = 0; i < CHUNK * 16; i++) data[i] = hashdata[i];
     uint nonce = data[1];
 
-    uint thread_id = get_global_id(0);
-
-    for (uint i = 0; i < iter; i++) {
-        // Use a simple sequential approach that searches close to base time first
-        // Each thread gets a small sequential offset
-        uint offset = thread_id + i * get_global_size(0);
-
-        // Avoid going too far (within max_time_range)
-        if (max_time_range && offset > max_time_range) break;
-
-        if (FUTURE_MODE) {
-            // For future mode: increment timestamp within range
-            data[1] = nonce + offset;
-            // Check for overflow
-            if (data[1] < nonce) break;
-        } else {
-            // For past mode: decrement timestamp within range
-            data[1] = nonce - offset;
-            // Check for underflow
-            if (data[1] > nonce) break;
-        }
+    for (ulong offset = get_global_id(0); offset < count; offset += get_global_size(0)) {
+        data[1] = FUTURE_MODE ? nonce + (uint)offset : nonce - (uint)offset;
 
         uint h[] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
 
@@ -82,7 +63,7 @@ __kernel void vanity_sha1(__constant uint *hashdata, __global uint *result, cons
         }
 
         if (FILTER(h)) {
-            *result = data[1];
+            atomic_cmpxchg((volatile __global uint *)result, 0xFFFFFFFFU, (uint)offset);
             break;
         }
     }

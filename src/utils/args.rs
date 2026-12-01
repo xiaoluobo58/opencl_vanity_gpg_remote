@@ -1,14 +1,13 @@
 use clap::{Parser, ValueEnum};
-use std::sync::LazyLock;
 
-pub static ARGS: LazyLock<Args> = LazyLock::new(if cfg!(debug_assertions) {
-    Args::default
-} else {
-    Args::parse
-});
+const DEFAULT_USER_ID: &str = "Dummy <dummy@example.com>";
+const DEFAULT_ITERATION: usize = 512;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
+#[command(
+    after_help = "Other modes: tui (interactive setup), remote --help (SSH search), worker --help (OpenCL worker)."
+)]
 pub struct Args {
     /// Cipher suite of the vanity key
     /// ed25519, ecdsa-****, rsa**** => Primary key
@@ -18,7 +17,7 @@ pub struct Args {
     pub cipher_suite: CipherSuite,
 
     /// OpenPGP compatible user ID
-    #[arg(short, long, default_value_t = String::from("Dummy <dummy@example.com>"))]
+    #[arg(short, long, default_value_t = String::from(DEFAULT_USER_ID))]
     pub user_id: String,
 
     /// A pattern less than 40 chars for matching fingerprints
@@ -53,7 +52,7 @@ pub struct Args {
     pub thread: Option<usize>,
 
     /// Adjust it to maximum your device's usage
-    #[arg(short, long, default_value_t = 1 << 9)]
+    #[arg(short, long, default_value_t = DEFAULT_ITERATION)]
     pub iteration: usize,
 
     /// Exit after a specified time in seconds
@@ -63,6 +62,10 @@ pub struct Args {
     /// Exit after getting a vanity key
     #[arg(long, default_value_t = false)]
     pub oneshot: bool,
+
+    /// Exit after this many verified matches
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..), conflicts_with = "oneshot")]
+    pub count: Option<u64>,
 
     /// Don't print progress
     #[arg(long, default_value_t = false)]
@@ -100,22 +103,29 @@ impl Default for Args {
     fn default() -> Self {
         Self {
             cipher_suite: CipherSuite::Ed25519,
-            user_id: String::from("Dummy <dummy@example.com>"),
-            pattern: Some(String::from("XXXYYYZZZWWW")),
+            user_id: String::from(DEFAULT_USER_ID),
+            pattern: None,
             filter: None,
             output: None,
             device: None,
             thread: None,
-            iteration: 512,
+            iteration: DEFAULT_ITERATION,
             timeout: None,
-            oneshot: true,
-            no_progress: true,
+            oneshot: false,
+            count: None,
+            no_progress: false,
             no_secret_key_logging: false,
             list_device: false,
             future_timestamp: false,
             start_timestamp: None,
             max_time_range: None,
         }
+    }
+}
+
+impl Args {
+    pub fn target_hits(&self) -> Option<u64> {
+        self.count.or(self.oneshot.then_some(1))
     }
 }
 

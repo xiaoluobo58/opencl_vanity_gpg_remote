@@ -51,7 +51,7 @@ jobs:
           else
             export RUSTFLAGS="--remap-path-prefix $HOME=~"
           fi
-          cargo build --release
+          cargo build --locked --release
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             echo "executable=target/release/opencl_vanity_gpg.exe" >> $GITHUB_OUTPUT
           else
@@ -62,4 +62,26 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: opencl_vanity_gpg-${{ steps.prepare.outputs.rust_arch }}
+          path: ${{ steps.build.outputs.executable }}
+
+      - name: Build Windows controller
+        if: runner.os == 'Windows'
+        run: cargo build --locked --release --no-default-features --features controller
+
+      - name: Upload Windows controller
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencl_vanity_gpg-controller-${{ steps.prepare.outputs.rust_arch }}
+          path: ${{ steps.build.outputs.executable }}
+
+      - name: Build Linux worker
+        if: runner.os == 'Linux'
+        run: cargo build --locked --release --no-default-features --features opencl
+
+      - name: Upload Linux worker
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencl_vanity_gpg-worker-${{ steps.prepare.outputs.rust_arch }}
           path: ${{ steps.build.outputs.executable }}

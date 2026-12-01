@@ -1,51 +1,35 @@
+#[cfg(feature = "controller")]
 mod args;
+#[cfg(feature = "opencl")]
 mod device;
 mod pattern;
+#[cfg(feature = "controller")]
 mod vanity_key;
 
-use std::{fmt::Write, mem};
-
-pub use args::*;
+#[cfg(feature = "controller")]
+pub use self::{args::*, vanity_key::VanitySecretKey};
+#[cfg(feature = "opencl")]
 pub use device::DeviceList;
-use indicatif::*;
-use indicatif_log_bridge::LogWrapper;
 pub use pattern::HashPattern;
-pub use vanity_key::VanitySecretKey;
 
-/// Do SHA-1 padding manually
-/// A SHA-1 block is 512 bit, so the output Vec<u32> length is a multiple of 16
-pub fn manually_prepare_sha1(hashdata: Vec<u8>) -> Vec<u32> {
-    // Length after padding
-    // Fill with 0x80 0x00 ... to 448 mod 512 bit, which is 56 mod 64 bytes
-    // plus u64's 8 bytes, the length is a multiple of 64
-    let padded_length = hashdata.len() + (64 - ((hashdata.len() + 8) % 64)) + 8;
-    let mut result_u8 = Vec::with_capacity(padded_length);
-    result_u8.extend_from_slice(&hashdata);
-    result_u8.push(0x80);
-    result_u8.resize(padded_length, 0);
+#[cfg(feature = "controller")]
+use {indicatif::*, indicatif_log_bridge::LogWrapper, std::fmt::Write};
 
-    // convert Vec<u8> to Vec<u32>
-    // https://stackoverflow.com/questions/49690459/converting-a-vecu32-to-vecu8-in-place-and-with-minimal-overhead
-    let mut result_u32 = unsafe {
-        let ptr = result_u8.as_mut_ptr() as *mut u32;
-        let length = result_u8.len() / 4;
-        let capacity = result_u8.capacity() / 4;
-        mem::forget(result_u8);
-        Vec::from_raw_parts(ptr, length, capacity)
-    };
-
-    // assert_eq!(result_u32.len() % 16, 0);
-    // SHA-1 uses big-endian words and length
-    for pos in &mut result_u32 {
-        *pos = pos.to_be();
-    }
-
-    let bit_length = hashdata.len() * 8;
-    result_u32[padded_length / 4 - 1] = (bit_length) as u32;
-    result_u32[padded_length / 4 - 2] = (bit_length >> 32) as u32;
-    result_u32
+#[cfg(feature = "opencl")]
+pub fn manually_prepare_sha1(hashdata: &[u8]) -> Vec<u32> {
+    let padded_length = (hashdata.len() + 9).next_multiple_of(64);
+    let mut message = Vec::with_capacity(padded_length);
+    message.extend_from_slice(hashdata);
+    message.push(0x80);
+    message.resize(padded_length - 8, 0);
+    message.extend_from_slice(&((hashdata.len() as u64) * 8).to_be_bytes());
+    message
+        .chunks_exact(4)
+        .map(|word| u32::from_be_bytes(word.try_into().unwrap()))
+        .collect()
 }
 
+#[cfg(feature = "controller")]
 pub fn init_logger() -> MultiProgress {
     let logger = env_logger::Builder::from_env(
         env_logger::Env::default().filter_or(env_logger::DEFAULT_FILTER_ENV, "info"),
@@ -62,7 +46,12 @@ pub fn init_logger() -> MultiProgress {
     multi
 }
 
-pub fn init_progress_bar(estimate: Option<f64>) -> ProgressBar {
+#[cfg(feature = "controller")]
+pub fn init_progress_bar(
+    bars: &MultiProgress,
+    estimate: Option<f64>,
+    no_progress: bool,
+) -> ProgressBar {
     let bar = match estimate {
         Some(estimate) => ProgressBar::new(estimate as u64),
         None => ProgressBar::new_spinner(),
@@ -95,9 +84,15 @@ pub fn init_progress_bar(estimate: Option<f64>) -> ProgressBar {
             }),
     );
 
-    bar
+    if no_progress {
+        bar.set_draw_target(ProgressDrawTarget::hidden());
+        bar
+    } else {
+        bars.add(bar)
+    }
 }
 
+#[cfg(feature = "controller")]
 pub fn format_number(v: impl Into<f64>) -> String {
     match Into::<f64>::into(v) {
         v if v >= 1e12f64 => {

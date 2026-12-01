@@ -27,6 +27,65 @@ GitHub Actions 有自动编译好的二进制文件。
 
 # 使用方法
 
+## 交互式向导
+
+```powershell
+.\opencl_vanity_gpg.exe tui
+```
+
+用键盘选择 `Local` 或 `Remote`。`Local` 是默认选项，使用本机 OpenCL 设备。`Remote` 先填写 `用户名@主机` 或 SSH 别名，可选填端口和 SSH 身份文件路径。系统 OpenSSH 会在普通终端中处理主机密钥确认、登录密码和身份文件口令。连接成功后，向导会沿用这个会话列出远端设备。
+
+如果连接失败，向导会显示 OpenSSH 的退出状态和最近的错误输出。用方向键或 Page Up、Page Down 滚动，按 Esc 返回连接表单，按 F2 再次打开错误详情。
+
+在表单中填写密钥类型、匹配模式、设备、时间范围和输出等设置，然后开始算号。也可以单独执行「列出设备」。开始后，进度和结果会显示在普通终端。
+
+填写「目标结果数」可在达到指定数量后退出。留空会持续搜索。远端模式下，「达标后远端操作」默认为「保留实例」，也可以选「关闭远端实例」。
+
+最大时间范围默认留空，向导会显示「不限定时间范围可能导致密钥时间戳生成时间严重偏早」。本地留空时，每把候选密钥的搜索量由线程数、迭代次数和有效时间边界决定。远程留空时，每把候选密钥最多搜索 `2^29` 个时间戳。远程填 `0` 时只检查起点。
+
+## 使用远端 GPU
+
+### 部署远端 Worker
+
+首版使用一台远端机器上的一张 GPU。在 Linux GPU 主机上准备 OpenCL 驱动和开发库，然后在项目目录中构建。将二进制安装到 SSH 登录用户的 `~/.local/bin/opencl_vanity_gpg`。
+
+```sh
+cargo build --locked --release --no-default-features --features opencl
+install -Dm755 target/release/opencl_vanity_gpg "$HOME/.local/bin/opencl_vanity_gpg"
+```
+
+本机会通过系统 OpenSSH 启动远端 `worker --stdio`。Worker 接收公钥指纹输入、搜索区间和匹配模式，返回命中的时间戳。GPG 私钥、随机种子和用户 ID 留在本机。控制端复算指纹并确认命中后，在本机重签并写入输出目录。
+
+默认构建包含本地、控制端和 Worker 功能。仅使用远程 GPU 的 Windows 电脑可以构建无需 OpenCL 的控制端。
+
+```powershell
+cargo build --locked --release --no-default-features --features controller
+```
+
+GitHub Actions 会分别打包 `opencl_vanity_gpg-worker-*`（Linux）和 `opencl_vanity_gpg-controller-*`（Windows）。
+
+### 从命令行连接
+
+命令行的 `remote` 模式使用非交互 SSH 登录。先确认远端主机密钥，并配置公钥登录。`--ssh-port` 和 `--ssh-identity` 可选。省略时由系统 OpenSSH 读取配置。
+
+```powershell
+.\opencl_vanity_gpg.exe remote --ssh gpuuser@gpu.example.com --list-device
+
+.\opencl_vanity_gpg.exe remote --ssh gpuuser@gpu.example.com `
+  --ssh-port 2222 --ssh-identity "$env:USERPROFILE\.ssh\id_ed25519" `
+  -d 0 -p 1234 -o .\keys --oneshot
+```
+
+在 `~/.ssh/config` 中设置 `Host vanity-gpu` 后，可以省略 `--ssh`。远程搜索使用 `--pattern` 并要求提供本机输出目录，私钥内容仅写入该目录。自定义 `--filter` 用于本地搜索。
+
+使用 `--count N` 指定结果数，原有 `--oneshot` 等价于 `--count 1`。自动关机需要新版 Linux Worker，达标且密钥全部保存到本机后，Worker 调用 AutoDL 提供的 `/usr/bin/shutdown`。按量实例的运行计费在实例关机后结束，付费存储按其计费规则结算。 [AutoDL 自动关机](https://www.autodl.com/docs/save_money/) · [AutoDL 计费说明](https://autodl.com/docs/price/)
+
+```powershell
+.\opencl_vanity_gpg.exe remote -p 1234 -o .\keys --count 3 --shutdown-remote
+```
+
+## 本地命令行
+
 ```console
 $ opencl_vanity_gpg -h
 Usage: opencl_vanity_gpg [OPTIONS]
@@ -66,6 +125,8 @@ Options:
           Exit after a specified time in seconds
       --oneshot
           Exit after getting a vanity key
+      --count <COUNT>
+          Exit after this many verified matches
       --no-progress
           Don't print progress
       --no-secret-key-logging
@@ -84,7 +145,7 @@ Options:
       --max-time-range <MAX_TIME_RANGE>
           Maximum time range to search in seconds
           future_timestamp=true: search from start_timestamp to (start_timestamp + max_time_range)
-          future_timestamp=false: search from (start_timestamp - max_time_range) to start_timestamp [default: 86400000]
+          future_timestamp=false: search from (start_timestamp - max_time_range) to start_timestamp
   -h, --help
           Print help
   -V, --version

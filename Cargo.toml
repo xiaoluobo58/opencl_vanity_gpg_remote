@@ -3,6 +3,15 @@ name = "opencl_vanity_gpg"
 version = "1.0.1"
 edition = "2021"
 
+[features]
+default = ["controller", "opencl"]
+controller = [
+    "dep:byteorder", "dep:chrono", "dep:ctrlc", "dep:env_logger", "dep:hex",
+    "dep:indicatif", "dep:indicatif-log-bridge", "dep:log", "dep:pgp",
+    "dep:rand", "dep:ratatui", "dep:sha1", "dep:smallvec", "dep:tempfile",
+]
+opencl = ["dep:ocl"]
+
 [profile.release]
 codegen-units = 1
 lto = "thin"
@@ -11,16 +20,22 @@ panic = "abort"
 strip = true
 
 [dependencies]
-byteorder = "1.5"
-chrono = { version = "0.4", default-features = false, features = ["now"] }
+chrono = { version = "0.4", default-features = false, features = ["now"], optional = true }
 clap = { version = "4.5", features = ["derive"] }
-env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
-hex = "0.4"
-log = "0.4"
-ocl = "0.19"
-pgp = "0.14"
-rand = "0.8"
-smallvec = "1.13"
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"], optional = true }
+hex = { version = "0.4", optional = true }
+log = { version = "0.4", optional = true }
+ocl = { version = "0.19", optional = true }
+pgp = { version = "0.14", optional = true }
+rand = { version = "0.8", optional = true }
+smallvec = { version = "1.13", optional = true }
 anyhow = "1.0"
-indicatif = "0.17"
-indicatif-log-bridge = "0.2"
+indicatif = { version = "0.17", optional = true }
+indicatif-log-bridge = { version = "0.2", optional = true }
+byteorder = { version = "1.5", optional = true }
+sha1 = { version = "0.10", optional = true }
+ctrlc = { version = "3.4", optional = true }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = { version = "3", optional = true }

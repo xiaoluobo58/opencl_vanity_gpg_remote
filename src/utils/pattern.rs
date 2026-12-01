@@ -1,14 +1,20 @@
-use std::{collections::HashMap, str::FromStr};
+#[cfg(feature = "controller")]
+use std::collections::HashMap;
+use std::str::FromStr;
 
 use anyhow::bail;
 
 #[derive(Debug, Clone)]
 pub struct HashPattern {
+    #[cfg_attr(not(feature = "controller"), allow(dead_code))]
     pub pattern: String,
+    #[cfg_attr(not(feature = "opencl"), allow(dead_code))]
     pub filter: String,
+    #[cfg_attr(not(feature = "controller"), allow(dead_code))]
     pub possibliity: f64,
 }
 
+#[cfg(feature = "controller")]
 impl HashPattern {
     pub fn is_match(&self, hash: &[u8]) -> bool {
         if hash.len() != 20 {

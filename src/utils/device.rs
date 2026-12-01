@@ -38,9 +38,10 @@ impl DeviceInfo {
 
 impl DeviceList {
     pub fn new() -> anyhow::Result<Self> {
-        let platforms = Platform::list();
+        let platforms = ocl::core::get_platform_ids()?;
         let mut list = Vec::with_capacity(platforms.len());
-        for platform in platforms {
+        for platform_id in platforms {
+            let platform = Platform::new(platform_id);
             if let Ok(devices) = Device::list_all(platform) {
                 for device in devices {
                     list.push(DeviceInfo::new(device, platform)?);

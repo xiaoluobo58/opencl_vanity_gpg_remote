@@ -6,25 +6,25 @@ use pgp::{
     crypto::{ecc_curve::ECCCurve, hash::HashAlgorithm, sym::SymmetricKeyAlgorithm},
     packet::KeyFlags,
     ser::Serialize,
-    types::{CompressionAlgorithm, KeyVersion, PublicKeyTrait, SecretKeyTrait},
+    types::{CompressionAlgorithm, KeyVersion, PublicKeyTrait},
     Deserializable, SecretKey, SecretSubkey, SignedSecretKey, SubkeyParamsBuilder,
 };
 use rand::{CryptoRng, Rng};
 use smallvec::smallvec;
 
-use crate::ARGS;
+use super::CipherSuite;
+#[cfg(feature = "opencl")]
+use super::HashPattern;
 
-use super::{CipherSuite, HashPattern};
-
-/// Get the data used to calculate the fingerprint of a private key
-fn build_secret_key_hashdata(secret_key: impl SecretKeyTrait) -> Vec<u8> {
+/// Serialize only the public fields hashed by an OpenPGP v4 fingerprint.
+fn fingerprint_input(public_key: &impl PublicKeyTrait) -> Vec<u8> {
     let mut hashdata = vec![0x99, 0, 0, 0x04, 0, 0, 0, 0];
     BigEndian::write_u32(
         &mut hashdata[4..8],
-        secret_key.created_at().timestamp() as u32,
+        public_key.created_at().timestamp() as u32,
     );
-    hashdata.push(secret_key.algorithm().into());
-    secret_key.public_params().to_writer(&mut hashdata).unwrap();
+    hashdata.push(public_key.algorithm().into());
+    public_key.public_params().to_writer(&mut hashdata).unwrap();
     let packet_len = (hashdata.len() - 3) as u16;
     BigEndian::write_u16(&mut hashdata[1..3], packet_len);
     hashdata
@@ -213,13 +213,21 @@ impl VanitySecretKey {
             | CipherSuite::EcdsaP521
             | CipherSuite::RSA2048
             | CipherSuite::RSA3072
-            | CipherSuite::RSA4096 => build_secret_key_hashdata(&self.secret_key),
+            | CipherSuite::RSA4096 => fingerprint_input(&self.secret_key),
             CipherSuite::Cv25519
             | CipherSuite::EcdhP256
             | CipherSuite::EcdhP384
-            | CipherSuite::EcdhP521 => {
-                build_secret_key_hashdata(&self.secret_key.secret_subkeys[0])
-            }
+            | CipherSuite::EcdhP521 => fingerprint_input(&self.secret_key.secret_subkeys[0]),
+        }
+    }
+
+    pub fn target_fingerprint(&self) -> pgp::types::Fingerprint {
+        match self.cipher_suite {
+            CipherSuite::Cv25519
+            | CipherSuite::EcdhP256
+            | CipherSuite::EcdhP384
+            | CipherSuite::EcdhP521 => self.secret_key.secret_subkeys[0].fingerprint(),
+            _ => self.secret_key.fingerprint(),
         }
     }
 
@@ -229,6 +237,7 @@ impl VanitySecretKey {
             .to_armored_string(pgp::ArmorOptions::default())?)
     }
 
+    #[cfg(feature = "opencl")]
     pub fn check_pattern(&self, pattern: &HashPattern) -> bool {
         if pattern.is_match(self.secret_key.fingerprint().as_bytes()) {
             return true;
@@ -243,8 +252,8 @@ impl VanitySecretKey {
         false
     }
 
-    pub fn log_state(&self) {
-        if ARGS.no_secret_key_logging {
+    pub fn log_state(&self, hide_secret: bool) {
+        if hide_secret {
             info!("Get a vanity key!");
         } else {
             info!(
