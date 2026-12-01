@@ -8,6 +8,8 @@ mod remote;
 #[cfg(feature = "controller")]
 mod tui;
 mod utils;
+#[cfg(all(windows, feature = "controller"))]
+mod windows_ssh;
 #[cfg(feature = "opencl")]
 mod worker;
 
@@ -15,6 +17,10 @@ mod worker;
 compile_error!("Enable the controller or opencl feature.");
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(all(windows, feature = "controller"))]
+    if let Some(event) = std::env::var_os(windows_ssh::ASKPASS_EVENT) {
+        return windows_ssh::askpass(event);
+    }
     let mut arguments = std::env::args_os();
     let executable = arguments.next().unwrap_or_default();
     match arguments

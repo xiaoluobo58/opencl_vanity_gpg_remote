@@ -8,7 +8,7 @@ default = ["controller", "opencl"]
 controller = [
     "dep:byteorder", "dep:chrono", "dep:ctrlc", "dep:env_logger", "dep:hex",
     "dep:indicatif", "dep:indicatif-log-bridge", "dep:log", "dep:pgp",
-    "dep:rand", "dep:ratatui", "dep:sha1", "dep:smallvec", "dep:tempfile",
+    "dep:rand", "dep:ratatui", "dep:sha1", "dep:smallvec", "dep:tempfile", "dep:windows-sys",
 ]
 opencl = ["dep:ocl"]
 
@@ -33,9 +33,16 @@ anyhow = "1.0"
 indicatif = { version = "0.17", optional = true }
 indicatif-log-bridge = { version = "0.2", optional = true }
 byteorder = { version = "1.5", optional = true }
+base64 = "0.22"
 sha1 = { version = "0.10", optional = true }
 ctrlc = { version = "3.4", optional = true }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = { version = "3", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Security", "Win32_System_Console", "Win32_System_DataExchange",
+    "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading",
+] }

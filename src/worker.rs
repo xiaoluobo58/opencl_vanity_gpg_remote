@@ -165,7 +165,7 @@ fn serve(
             .context("Worker rejected the search job")?;
         let cancelled =
             || disconnected.load(Ordering::Relaxed) || shutdown_requested.load(Ordering::Relaxed);
-        let timestamp = search.run(&job.public_input, job.count, cancelled)?;
+        let timestamps = search.run_batch(job.public_inputs, job.count, cancelled)?;
         if shutdown_requested.load(Ordering::Relaxed) {
             continue;
         }
@@ -176,7 +176,7 @@ fn serve(
             output,
             &Reply::Result {
                 id: job.id,
-                timestamp,
+                timestamps,
             },
         )?;
     }

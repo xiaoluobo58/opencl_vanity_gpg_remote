@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use pgp::{types::PublicKeyTrait, Deserializable, SignedSecretKey};
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
@@ -51,7 +52,7 @@ fn read_message(socket: &mut TcpStream) -> Value {
         .expect("read controller message size");
     let length = u32::from_be_bytes(length) as usize;
     assert!(
-        (1..=4096).contains(&length),
+        (1..=140_000).contains(&length),
         "invalid message size {length}"
     );
     let mut payload = vec![0; length];
@@ -211,11 +212,11 @@ impl Harness {
         socket.set_read_timeout(Some(WAIT)).unwrap();
         assert_eq!(
             read_message(&mut socket),
-            json!({"type":"hello", "version":1})
+            json!({"type":"hello", "version":2})
         );
         send_message(
             &mut socket,
-            json!({"type":"hello", "version":1, "devices":["Mock GPU"]}),
+            json!({"type":"hello", "version":2, "devices":["Mock GPU"]}),
         );
         let settings = read_message(&mut socket);
         let mut fields = vec!["type", "device", "thread", "iteration", "future", "pattern"];
@@ -243,13 +244,8 @@ fn remote_shutdown_is_requested_only_after_the_target_count_is_saved() {
         let label = if shutdown { "shutdown" } else { "keep-running" };
         let (running, mut socket, output_dir) =
             mock.start_with_options(label, "ed25519", "*", "20", &options);
-        for _ in 0..2 {
-            let (job, _) = read_job(&mut socket);
-            send_message(
-                &mut socket,
-                json!({"type":"result", "id":job["id"], "timestamp":BASE}),
-            );
-        }
+        let (job, _) = read_job(&mut socket);
+        reply_with_hits(&mut socket, &job, &[(0, BASE), (1, BASE), (2, BASE)]);
 
         if shutdown {
             loop {
@@ -282,14 +278,8 @@ fn remote_shutdown_is_requested_only_after_the_target_count_is_saved() {
     );
     let (first, _) = read_job(&mut socket);
     let (second, _) = read_job(&mut socket);
-    send_message(
-        &mut socket,
-        json!({"type":"result", "id":first["id"], "timestamp":BASE}),
-    );
-    send_message(
-        &mut socket,
-        json!({"type":"result", "id":second["id"], "timestamp":BASE - 1}),
-    );
+    reply_with_hits(&mut socket, &first, &[(0, BASE)]);
+    reply_with_hits(&mut socket, &second, &[(1, BASE - 1)]);
     let output = running.output();
     assert!(!output.status.success());
     assert_eq!(fs::read_dir(&output_dir).unwrap().count(), 1);
@@ -346,23 +336,42 @@ fn assert_ssh_exit_code(stderr: &str, code: &str) {
     );
 }
 
-fn read_job(socket: &mut TcpStream) -> (Value, Vec<u8>) {
+fn read_job(socket: &mut TcpStream) -> (Value, Vec<Vec<u8>>) {
     let job = read_message(socket);
-    exact_fields(&job, &["type", "id", "public_input", "count"]);
+    exact_fields(&job, &["type", "id", "public_inputs", "count"]);
     assert_eq!(job["type"], "search");
     assert_eq!(
         job["count"], 1,
         "explicit zero range should only search the base"
     );
-    let input: Vec<u8> = serde_json::from_value(job["public_input"].clone()).unwrap();
-    assert_eq!(input[0], 0x99);
-    assert_eq!(
-        usize::from(u16::from_be_bytes([input[1], input[2]])),
-        input.len() - 3
+    let encoded = job["public_inputs"].as_array().unwrap();
+    assert_eq!(encoded.len(), 128);
+    let inputs = encoded
+        .iter()
+        .map(|input| {
+            let input = STANDARD.decode(input.as_str().unwrap()).unwrap();
+            assert_eq!(input[0], 0x99);
+            assert_eq!(
+                usize::from(u16::from_be_bytes([input[1], input[2]])),
+                input.len() - 3
+            );
+            assert_eq!(input[3], 4);
+            assert_eq!(u32::from_be_bytes(input[4..8].try_into().unwrap()), BASE);
+            input
+        })
+        .collect();
+    (job, inputs)
+}
+
+fn reply_with_hits(socket: &mut TcpStream, job: &Value, hits: &[(usize, u32)]) {
+    let mut timestamps = vec![None; job["public_inputs"].as_array().unwrap().len()];
+    for &(index, timestamp) in hits {
+        timestamps[index] = Some(timestamp);
+    }
+    send_message(
+        socket,
+        json!({"type":"result", "id":job["id"], "timestamps":timestamps}),
     );
-    assert_eq!(input[3], 4);
-    assert_eq!(u32::from_be_bytes(input[4..8].try_into().unwrap()), BASE);
-    (job, input)
 }
 
 fn no_secret_output(output: &Output) {
@@ -382,11 +391,9 @@ fn remote_search_uses_public_packets_and_validates_worker_results() {
     let mock = Harness::new();
     for cipher in ["ed25519", "cv25519"] {
         let (running, mut socket, output_dir) = mock.start(cipher, cipher, "*", "20");
-        let (job, input) = read_job(&mut socket);
-        send_message(
-            &mut socket,
-            json!({"type":"result", "id":job["id"], "timestamp":BASE}),
-        );
+        let (job, inputs) = read_job(&mut socket);
+        let hit = inputs.len() - 1;
+        reply_with_hits(&mut socket, &job, &[(hit, BASE)]);
         let output = running.output();
         assert!(
             output.status.success(),
@@ -406,27 +413,21 @@ fn remote_search_uses_public_packets_and_validates_worker_results() {
         } else {
             key.fingerprint()
         };
-        assert_eq!(fingerprint.as_bytes(), &Sha1::digest(input)[..]);
+        assert_eq!(fingerprint.as_bytes(), &Sha1::digest(&inputs[hit])[..]);
     }
 
     let (running, mut socket, output_dir) = mock.start("out-of-range", "ed25519", "*", "20");
     let (job, _) = read_job(&mut socket);
-    send_message(
-        &mut socket,
-        json!({"type":"result", "id":job["id"], "timestamp":BASE - 1}),
-    );
+    reply_with_hits(&mut socket, &job, &[(43, BASE - 1)]);
     let output = running.output();
     assert!(!output.status.success(), "out-of-range timestamp accepted");
     no_key_file(&output_dir);
     no_secret_output(&output);
 
     let (running, mut socket, output_dir) = mock.start("wrong-job", "ed25519", "*", "20");
-    let (job, _) = read_job(&mut socket);
-    let wrong_id = job["id"].as_u64().unwrap() + 1;
-    send_message(
-        &mut socket,
-        json!({"type":"result", "id":wrong_id, "timestamp":BASE}),
-    );
+    let (mut job, _) = read_job(&mut socket);
+    job["id"] = json!(job["id"].as_u64().unwrap() + 1);
+    reply_with_hits(&mut socket, &job, &[(0, BASE)]);
     let output = running.output();
     assert!(!output.status.success(), "worker replied to the wrong job");
     no_key_file(&output_dir);
@@ -440,7 +441,7 @@ fn remote_search_uses_public_packets_and_validates_worker_results() {
     no_key_file(&output_dir);
     no_secret_output(&output);
 
-    let (running, mut socket, output_dir) = mock.start("timeout", "ed25519", "*", "1");
+    let (running, mut socket, output_dir) = mock.start("timeout", "ed25519", "*", "3");
     read_job(&mut socket);
     let output = running.output();
     assert!(output.status.success(), "overall timeout reported failure");

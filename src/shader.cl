@@ -5,9 +5,21 @@
 #define CHUNK (0)
 #define FILTER(h) (false)
 #define FUTURE_MODE (0)
+#define BATCH_MODE (0)
 #endif
 
-__kernel void vanity_sha1(__constant uint *hashdata, __global uint *result, const ulong count) {
+#if BATCH_MODE
+#define INPUT_MEMORY __global const
+#else
+#define INPUT_MEMORY __constant
+#endif
+
+__kernel void vanity_sha1(INPUT_MEMORY uint *hashdata, __global uint *result, const ulong count) {
+#if BATCH_MODE
+    const size_t key = get_global_id(1);
+    hashdata += key * CHUNK * 16;
+    result += key;
+#endif
     uint data[CHUNK * 16];
     for (uint i = 0; i < CHUNK * 16; i++) data[i] = hashdata[i];
     uint nonce = data[1];

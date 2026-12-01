@@ -1,6 +1,6 @@
 use clap::{Parser, ValueEnum};
 
-const DEFAULT_USER_ID: &str = "Dummy <dummy@example.com>";
+pub(crate) const DEFAULT_USER_ID: &str = "Dummy <dummy@example.com>";
 const DEFAULT_ITERATION: usize = 512;
 
 #[derive(Parser, Debug)]

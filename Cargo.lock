@@ -1679,6 +1679,7 @@ name = "opencl_vanity_gpg"
 version = "1.0.1"
 dependencies = [
  "anyhow",
+ "base64",
  "byteorder",
  "chrono",
  "clap",
@@ -1697,6 +1698,7 @@ dependencies = [
  "sha1",
  "smallvec",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

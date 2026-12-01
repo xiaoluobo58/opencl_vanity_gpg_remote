@@ -3,9 +3,10 @@ use std::io::{ErrorKind, Read, Write};
 use anyhow::{ensure, Context, Result};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-pub const VERSION: u32 = 1;
-pub const MAX_FRAME: usize = 4096;
+pub const VERSION: u32 = 2;
 pub const MAX_INPUT: usize = 768;
+pub const MAX_BATCH_KEYS: usize = 128;
+pub const MAX_FRAME: usize = 4096 + MAX_BATCH_KEYS * (MAX_INPUT.div_ceil(3) * 4 + 3);
 #[cfg(feature = "controller")]
 pub const DEFAULT_COUNT: u64 = 1 << 29;
 pub const WINDOW: usize = 8;
@@ -25,38 +26,81 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allow_shutdown: bool,
     },
-    Search(SearchJob),
+    Search(SearchBatch),
     Shutdown,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SearchJob {
+pub struct SearchBatch {
     pub id: u64,
-    // The RFC 9580 v4 fingerprint preimage, including a public-key packet header.
-    pub public_input: Vec<u8>,
+    // RFC 9580 v4 fingerprint preimages, including their public-key packet headers.
+    #[serde(with = "public_inputs")]
+    pub public_inputs: Vec<Vec<u8>>,
     pub count: u64,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Reply {
-    Hello { version: u32, devices: Vec<String> },
+    Hello {
+        version: u32,
+        devices: Vec<String>,
+    },
     Ready,
-    Result { id: u64, timestamp: Option<u32> },
+    Result {
+        id: u64,
+        timestamps: Vec<Option<u32>>,
+    },
     ShutdownAccepted,
 }
 
 #[cfg(feature = "opencl")]
-impl SearchJob {
+impl SearchBatch {
     pub fn validate(&self, future: bool) -> Result<()> {
-        let input = &self.public_input;
-        validate_public_input(input)?;
         ensure!(
-            (1..=range_len(timestamp(input), future, u32::MAX)).contains(&self.count),
-            "Invalid timestamp interval"
+            (1..=MAX_BATCH_KEYS).contains(&self.public_inputs.len()),
+            "Invalid search batch size"
         );
+        for input in &self.public_inputs {
+            validate_public_input(input)?;
+            ensure!(
+                (1..=range_len(timestamp(input), future, u32::MAX)).contains(&self.count),
+                "Invalid timestamp interval"
+            );
+        }
         Ok(())
+    }
+}
+
+mod public_inputs {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use serde::{de::Error, Deserialize, Deserializer, Serializer};
+
+    use super::{MAX_BATCH_KEYS, MAX_INPUT};
+
+    pub fn serialize<S: Serializer>(inputs: &[Vec<u8>], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(inputs.iter().map(|input| STANDARD.encode(input)))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Vec<u8>>, D::Error> {
+        let encoded = Vec::<&str>::deserialize(deserializer)?;
+        if !(1..=MAX_BATCH_KEYS).contains(&encoded.len()) {
+            return Err(D::Error::custom("Invalid search batch size"));
+        }
+        encoded
+            .into_iter()
+            .map(|input| {
+                if input.len() > MAX_INPUT.div_ceil(3) * 4 {
+                    return Err(D::Error::custom(
+                        "Public fingerprint input exceeds size limit",
+                    ));
+                }
+                STANDARD.decode(input).map_err(D::Error::custom)
+            })
+            .collect()
     }
 }
 
@@ -131,7 +175,7 @@ mod tests {
     #[test]
     fn frame_length_and_legacy_timestamp_edges() {
         assert!(receive::<Reply>(&mut [0, 0, 0, 0].as_slice()).is_err());
-        assert!(receive::<Reply>(&mut [0, 0, 16, 1].as_slice()).is_err());
+        assert!(receive::<Reply>(&mut ((MAX_FRAME + 1) as u32).to_be_bytes().as_slice()).is_err());
         assert!(receive::<Reply>(&mut [0, 0, 0].as_slice()).is_err());
         assert!(receive::<Reply>(&mut b"".as_slice()).unwrap().is_none());
         assert_eq!(range_len(0, false, u32::MAX), 1);

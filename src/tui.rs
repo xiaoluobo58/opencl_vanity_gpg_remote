@@ -1,6 +1,5 @@
 use std::{
     io::{self, IsTerminal},
-    path::PathBuf,
     str::FromStr,
     time::Duration,
 };
@@ -18,7 +17,7 @@ use ratatui::{
     layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Paragraph, Wrap},
+    widgets::{Block, Clear, Paragraph, Wrap},
     DefaultTerminal, Frame,
 };
 
@@ -28,6 +27,7 @@ use crate::{
 };
 
 const TIME_RANGE_WARNING: &str = "不限定时间范围可能导致密钥时间戳生成时间严重偏早";
+const DEFAULT_OUTPUT: &str = "./keys";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
@@ -62,17 +62,11 @@ pub fn run() -> Result<()> {
         vec![
             Row::text(
                 "ssh",
-                "用户名@主机 / SSH 别名",
+                "SSH 登录命令",
                 "",
-                "输入用户名@主机地址或 SSH 别名。留空连接 vanity-gpu。",
-            ),
-            Row::text("port", "SSH 端口", "", "留空时使用 OpenSSH 配置。"),
-            Row::text(
-                "identity",
-                "SSH 身份文件",
-                "",
-                "填写本机私钥文件路径，留空时由 OpenSSH 选择身份。",
-            ),
+                "Ctrl+V 粘贴整条命令后按 Enter，例如 ssh -p 12345 root@example.com。留空连接 vanity-gpu。",
+            )
+            .with_placeholder("ssh vanity-gpu"),
             Row::button("连接并读取远端设备", Action::Connect),
         ],
     );
@@ -98,12 +92,16 @@ pub fn run() -> Result<()> {
                 }
             }
             Decision::Submit(Action::Remote) => loop {
-                let options = match connection.interact(|_, form| form.ssh_options())? {
+                let options = match connection
+                    .interact(|_, form| SshOptions::from_login_command(form.value("ssh")))?
+                {
                     Decision::Submit(options) => options,
                     Decision::Back => break,
                     Decision::Cancel => return Ok(()),
                 };
-                println!("正在连接。请在当前终端完成 OpenSSH 登录。");
+                println!(
+                    "正在连接。出现密码提示后，可直接输入或粘贴密码，再按 Enter。密码输入隐藏。"
+                );
                 let session = match Session::connect(&options, true) {
                     Ok(session) => session,
                     Err(error) => {
@@ -204,17 +202,13 @@ fn search_form(remote: bool) -> Form {
                 "密钥类型",
                 suites,
                 selected_suite,
-                "Ed25519、ECDSA 和 RSA 搜索主钥，Cv25519 和 ECDH 搜索子钥。",
+                "Enter 展开类型列表。Ed25519、ECDSA 和 RSA 搜索主钥，Cv25519 和 ECDH 搜索子钥。",
             ),
-            Row::text(
-                "user",
-                "用户 ID",
-                &defaults.user_id,
-                "例如 Name <name@example.com>。",
-            ),
+            Row::text("user", "用户 ID", "", "例如 Name <name@example.com>。")
+                .with_placeholder(crate::utils::DEFAULT_USER_ID),
             Row::text(
                 "pattern",
-                "指纹模式",
+                "指纹后缀",
                 "",
                 "十六进制字符固定，G 至 Z 表示可重复的通配符。例 11XXYYZZ。",
             ),
@@ -223,7 +217,7 @@ fn search_form(remote: bool) -> Form {
                     "filter",
                     "OpenCL 过滤表达式",
                     "仅本机模式",
-                    "远端接受结构化指纹模式。",
+                    "远端搜索请填写指纹后缀。",
                 )
             } else {
                 Row::text(
@@ -237,12 +231,9 @@ fn search_form(remote: bool) -> Form {
                 "output",
                 "本机输出目录",
                 "",
-                if remote {
-                    "远端算号需要本机输出目录。"
-                } else {
-                    "留空时不保存私钥文件。"
-                },
-            ),
+                "指定本机保存密钥的目录。相对路径以启动程序时所在的目录为准。",
+            )
+            .with_placeholder(DEFAULT_OUTPUT),
             Row::choice(
                 "device",
                 "OpenCL 设备",
@@ -250,20 +241,22 @@ fn search_form(remote: bool) -> Form {
                 0,
                 "使用方向键选择设备编号。",
             ),
-            Row::text("thread", "线程数", "", "留空时由设备决定。"),
+            Row::text("thread", "线程数", "", "留空时由设备决定。").with_placeholder("自动"),
             Row::text(
                 "iteration",
                 "迭代次数",
-                &defaults.iteration.to_string(),
+                "",
                 "每个工作项最多执行的哈希次数。",
-            ),
-            Row::text("timeout", "超时（秒）", "", "留空时持续运行。"),
+            )
+            .with_placeholder(defaults.iteration.to_string()),
+            Row::text("timeout", "超时（秒）", "", "留空时持续运行。").with_placeholder("不限"),
             Row::text(
                 "count",
                 "目标结果数",
                 "",
                 "保存或输出指定数量的匹配密钥后退出。留空持续搜索。",
-            ),
+            )
+            .with_placeholder("不限"),
             Row::toggle("quiet", "隐藏进度", defaults.no_progress),
             if remote {
                 Row::disabled(
@@ -286,7 +279,8 @@ fn search_form(remote: bool) -> Form {
                 usize::from(defaults.future_timestamp),
                 "从起始时间戳开始逐秒搜索。",
             ),
-            Row::text("start_time", "起始 Unix 时间戳", "", "留空时使用当前时间。"),
+            Row::text("start_time", "起始 Unix 时间戳", "", "留空时使用当前时间。")
+                .with_placeholder("当前时间"),
             Row::text(
                 "range",
                 "最大时间范围（秒）",
@@ -296,7 +290,8 @@ fn search_form(remote: bool) -> Form {
                 } else {
                     "留空时由线程数和迭代次数决定每把候选密钥的搜索量。"
                 },
-            ),
+            )
+            .with_placeholder(TIME_RANGE_WARNING),
         ],
     );
     if remote {
@@ -341,6 +336,7 @@ struct Form {
     rows: Vec<Row>,
     focus: usize,
     first_visible: usize,
+    cipher_cursor: Option<usize>,
     error: Option<String>,
     ssh_diagnostic: Option<SshDiagnostic>,
 }
@@ -352,26 +348,10 @@ impl Form {
             rows,
             focus: 0,
             first_visible: 0,
+            cipher_cursor: None,
             error: None,
             ssh_diagnostic: None,
         }
-    }
-
-    fn ssh_options(&self) -> Result<SshOptions> {
-        let ssh = self
-            .nonempty("ssh")
-            .map_or_else(|| SshOptions::default().ssh, |host| host.trim().to_owned());
-        ensure!(
-            !ssh.starts_with('-') && !ssh.chars().any(char::is_whitespace),
-            "请输入有效的 SSH 主机或别名。"
-        );
-        let port: Option<u16> = self.number("port", "SSH 端口")?;
-        ensure!(port != Some(0), "SSH 端口必须在 1 至 65535 之间。");
-        Ok(SshOptions {
-            ssh,
-            ssh_port: port,
-            ssh_identity: self.nonempty("identity").map(PathBuf::from),
-        })
     }
 
     fn search_args(&self, remote: bool) -> Result<Args> {
@@ -385,10 +365,10 @@ impl Form {
         };
         ensure!(
             pattern.is_some() || filter.is_some(),
-            "填写指纹模式，或在本机模式下填写过滤表达式。"
+            "填写指纹后缀，或在本机模式下填写过滤表达式。"
         );
         if let Some(pattern) = &pattern {
-            HashPattern::from_str(pattern).context("指纹模式无效")?;
+            HashPattern::from_str(pattern).context("指纹后缀无效")?;
         }
         let thread = self.number("thread", "线程数")?;
         let iteration = self
@@ -412,10 +392,15 @@ impl Form {
         ensure!(count != Some(0), "目标结果数必须大于 0。");
         Ok(Args {
             cipher_suite,
-            user_id: self.value("user").to_owned(),
+            user_id: self
+                .nonempty("user")
+                .unwrap_or_else(|| crate::utils::DEFAULT_USER_ID.to_owned()),
             pattern,
             filter,
-            output: self.nonempty("output"),
+            output: Some(
+                self.nonempty("output")
+                    .unwrap_or_else(|| DEFAULT_OUTPUT.to_owned()),
+            ),
             device: self.selected("device").checked_sub(1),
             thread,
             iteration,
@@ -517,14 +502,16 @@ impl Form {
                     diagnostic.handle_key(key.code);
                     continue;
                 }
+                if self.handle_cipher_menu(key.code) {
+                    continue;
+                }
             }
-            if self.open_diagnostic().is_some() {
+            if self.open_diagnostic().is_some() || self.cipher_cursor.is_some() {
                 continue;
             }
             match input {
                 Event::Paste(text) => {
-                    self.error = None;
-                    self.insert(&text);
+                    self.paste(&text);
                 }
                 Event::Key(key) => match key.code {
                     KeyCode::F(2) => {
@@ -533,17 +520,27 @@ impl Form {
                         }
                     }
                     KeyCode::Esc => return Ok(Decision::Back),
-                    KeyCode::Enter => match self.rows[self.focus].control {
-                        Control::Button(action) => match submit(action, self) {
+                    KeyCode::Enter => {
+                        let action = match &self.rows[self.focus] {
+                            Row { id: "ssh", .. } => Action::Connect,
+                            Row {
+                                control: Control::Button(action),
+                                ..
+                            } => *action,
+                            _ => {
+                                self.focus_next(true);
+                                continue;
+                            }
+                        };
+                        match submit(action, self) {
                             Ok(value) => {
                                 self.error = None;
                                 self.ssh_diagnostic = None;
                                 return Ok(Decision::Submit(value));
                             }
                             Err(error) => self.error = Some(display_text(&format!("{error:#}"))),
-                        },
-                        _ => self.focus_next(true),
-                    },
+                        }
+                    }
                     _ => self.edit(key),
                 },
                 _ => {}
@@ -557,9 +554,50 @@ impl Form {
             .filter(|diagnostic| diagnostic.open)
     }
 
+    fn handle_cipher_menu(&mut self, key: KeyCode) -> bool {
+        let row = &mut self.rows[self.focus];
+        if row.id != "cipher" {
+            return false;
+        }
+        let Control::Choice { values, selected } = &mut row.control else {
+            return false;
+        };
+        if let Some(cursor) = &mut self.cipher_cursor {
+            match key {
+                KeyCode::Up => *cursor = cursor.saturating_sub(1),
+                KeyCode::Down => *cursor = (*cursor + 1).min(values.len() - 1),
+                KeyCode::Home => *cursor = 0,
+                KeyCode::End => *cursor = values.len() - 1,
+                KeyCode::Enter => {
+                    *selected = *cursor;
+                    self.cipher_cursor = None;
+                }
+                KeyCode::Esc => self.cipher_cursor = None,
+                _ => {}
+            }
+            return true;
+        }
+        if matches!(key, KeyCode::Enter | KeyCode::Char(' ')) {
+            self.cipher_cursor = Some(*selected);
+            self.error = None;
+            return true;
+        }
+        false
+    }
+
     fn edit(&mut self, key: KeyEvent) {
         self.error = None;
         match key.code {
+            #[cfg(windows)]
+            KeyCode::Char('v' | 'V')
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && self.rows[self.focus].id == "ssh" =>
+            {
+                match crate::windows_ssh::clipboard_text() {
+                    Ok(text) => self.paste(&text),
+                    Err(_) => self.error = Some("无法读取剪贴板中的文本。".to_owned()),
+                }
+            }
             KeyCode::BackTab | KeyCode::Up => self.focus_next(false),
             KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => self.focus_next(false),
             KeyCode::Tab | KeyCode::Down => self.focus_next(true),
@@ -584,6 +622,22 @@ impl Form {
                 self.insert(c.encode_utf8(&mut encoding));
             }
             _ => self.rows[self.focus].edit(key.code),
+        }
+    }
+
+    fn paste(&mut self, text: &str) {
+        self.error = None;
+        let row = &mut self.rows[self.focus];
+        if row.id == "ssh" {
+            let text = text.trim();
+            if text.is_empty() || text.chars().any(|ch| ch != '\t' && ch.is_control()) {
+                self.error = Some("请粘贴单行 SSH 登录命令。".to_owned());
+            } else if let Control::Text { value, cursor } = &mut row.control {
+                *value = text.replace('\t', " ");
+                *cursor = value.len();
+            }
+        } else {
+            self.insert(text);
         }
     }
 
@@ -678,6 +732,49 @@ impl Form {
             info,
         );
         frame.render_widget(Paragraph::new(shortcuts).wrap(Wrap { trim: true }), keys);
+        if let Some(cursor) = self.cipher_cursor {
+            self.draw_cipher_menu(frame, cursor);
+        }
+    }
+
+    fn draw_cipher_menu(&self, frame: &mut Frame, cursor: usize) {
+        let Control::Choice { values, selected } = &self.row("cipher").control else {
+            return;
+        };
+        let terminal = frame.area();
+        let width = terminal.width.min(34);
+        let height = terminal.height.min(values.len() as u16 + 2);
+        let area = Rect::new(
+            terminal.x + (terminal.width - width) / 2,
+            terminal.y + (terminal.height - height) / 2,
+            width,
+            height,
+        );
+        let panel = Block::bordered().title("选择密钥类型");
+        let inner = panel.inner(area);
+        if inner.is_empty() {
+            return;
+        }
+        frame.render_widget(Clear, area);
+        frame.render_widget(panel, area);
+        let visible = usize::from(inner.height);
+        let first = cursor.saturating_sub(visible - 1);
+        let lines: Vec<_> = values
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(visible)
+            .map(|(index, value)| {
+                let marker = if index == *selected { "●" } else { " " };
+                let line = Line::raw(format!(" {marker} {value} "));
+                if index == cursor {
+                    line.style(Style::default().fg(Color::Black).bg(Color::LightCyan))
+                } else {
+                    line
+                }
+            })
+            .collect();
+        frame.render_widget(Paragraph::new(lines), inner);
     }
 }
 
@@ -727,7 +824,12 @@ impl SshDiagnostic {
     fn draw(&mut self, frame: &mut Frame) {
         let [panel, footer] =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(frame.area());
-        let border = Block::bordered().title("SSH 连接失败");
+        let title = if self.message.contains("Unable to get platform id list") {
+            "远端 OpenCL 初始化失败"
+        } else {
+            "SSH 连接失败"
+        };
+        let border = Block::bordered().title(title);
         let inner = border.inner(panel);
         frame.render_widget(border, panel);
 
@@ -783,6 +885,7 @@ struct Row {
     id: &'static str,
     label: &'static str,
     hint: &'static str,
+    placeholder: String,
     control: Control,
 }
 
@@ -805,11 +908,17 @@ impl Row {
             id,
             label,
             hint,
+            placeholder: String::new(),
             control: Control::Text {
                 value: value.to_owned(),
                 cursor: value.len(),
             },
         }
+    }
+
+    fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = placeholder.into();
+        self
     }
 
     fn choice(
@@ -823,6 +932,7 @@ impl Row {
             id,
             label,
             hint,
+            placeholder: String::new(),
             control: Control::Choice { values, selected },
         }
     }
@@ -847,6 +957,7 @@ impl Row {
             id,
             label,
             hint,
+            placeholder: String::new(),
             control: Control::Disabled(value),
         }
     }
@@ -856,6 +967,7 @@ impl Row {
             id: "",
             label,
             hint: "按 Enter 确认。",
+            placeholder: String::new(),
             control: Control::Button(action),
         }
     }
@@ -902,9 +1014,11 @@ impl Row {
     }
 
     fn height(&self, width: u16) -> u16 {
-        if self.id == "range" {
-            let warning_width = Span::raw(TIME_RANGE_WARNING).width();
-            return 1 + warning_width.div_ceil(usize::from(width.max(1))) as u16;
+        if !self.placeholder.is_empty() && self.value().is_empty() {
+            let field_width = width.saturating_sub((width / 2).min(27));
+            return Span::raw(self.placeholder.as_str())
+                .width()
+                .div_ceil(usize::from(field_width.max(1))) as u16;
         }
         1
     }
@@ -921,6 +1035,25 @@ impl Row {
         } else {
             Style::default()
         };
+        if matches!(self.control, Control::Button(Action::Start)) {
+            let button_width = (Span::raw(self.label).width() as u16 + 4).min(line.width);
+            let button_style = Style::default()
+                .fg(Color::Black)
+                .bg(if focused {
+                    Color::LightCyan
+                } else {
+                    Color::Cyan
+                })
+                .add_modifier(Modifier::BOLD);
+            frame.render_widget(
+                Paragraph::new(format!("  {}  ", self.label)).style(button_style),
+                Rect {
+                    width: button_width,
+                    ..line
+                },
+            );
+            return;
+        }
         if matches!(self.control, Control::Button(_)) {
             frame.render_widget(
                 Paragraph::new(format!("  {}", self.label)).style(style),
@@ -952,19 +1085,28 @@ impl Row {
                 frame.set_cursor_position(Position::new(value.x + width as u16, value.y));
             }
         }
-        frame.render_widget(Paragraph::new(&text[visible_start..]).style(style), value);
-
-        if self.id == "range" && area.height > 1 {
+        if text.is_empty() && !self.placeholder.is_empty() {
             frame.render_widget(
-                Paragraph::new(TIME_RANGE_WARNING)
-                    .style(Style::default().fg(Color::LightYellow))
+                Paragraph::new(self.placeholder.as_str())
+                    .style(
+                        style
+                            .fg(if focused {
+                                Color::DarkGray
+                            } else {
+                                Color::Gray
+                            })
+                            .remove_modifier(Modifier::BOLD),
+                    )
                     .wrap(Wrap { trim: false }),
                 Rect {
-                    y: area.y + 1,
-                    height: area.height - 1,
-                    ..area
+                    height: area.height,
+                    ..value
                 },
             );
+        } else if self.id == "cipher" {
+            frame.render_widget(Paragraph::new(format!("{text} ▾")).style(style), value);
+        } else {
+            frame.render_widget(Paragraph::new(&text[visible_start..]).style(style), value);
         }
     }
 }
@@ -1030,13 +1172,24 @@ mod tests {
             }
             assert!(!args.future_timestamp);
             assert_eq!(args.iteration, Args::default().iteration);
+            assert_eq!(form.value("iteration"), "");
+            assert_eq!(
+                form.row("iteration").placeholder,
+                args.iteration.to_string()
+            );
+            assert_eq!(form.value("output"), "");
+            assert_eq!(form.row("output").placeholder, DEFAULT_OUTPUT);
+            assert_eq!(args.output.as_deref(), Some(DEFAULT_OUTPUT));
             assert_eq!(args.no_secret_key_logging, remote);
-            assert!(form.row("range").height(80) > 1);
+            assert_eq!(form.value("user"), "");
+            assert_eq!(args.user_id, crate::utils::DEFAULT_USER_ID);
+            assert_eq!(form.value("range"), "");
+            assert_eq!(form.row("range").placeholder, TIME_RANGE_WARNING);
         }
     }
 
     #[test]
-    fn time_range_warning_is_drawn_next_to_the_field() {
+    fn placeholders_disappear_after_typing() {
         let mut form = search_form(false);
         form.focus = form.rows.iter().position(|row| row.id == "range").unwrap();
         let backend = ratatui::backend::TestBackend::new(80, 24);
@@ -1051,6 +1204,50 @@ mod tests {
             .filter(|ch| !ch.is_whitespace())
             .collect();
         assert!(rendered.contains(TIME_RANGE_WARNING));
+        assert!(rendered_text(&terminal).contains(crate::utils::DEFAULT_USER_ID));
+        form.insert("2592000");
+        form.focus = form.rows.iter().position(|row| row.id == "user").unwrap();
+        form.insert("Test <test@example.com>");
+        terminal.draw(|frame| form.draw(frame)).unwrap();
+        let rendered = rendered_text(&terminal);
+        assert!(!rendered.contains("不限定时间范围"));
+        assert!(!rendered.contains(crate::utils::DEFAULT_USER_ID));
+        assert!(rendered.contains("Test <test@example.com>"));
+        assert!(rendered.contains("2592000"));
+    }
+
+    #[test]
+    fn cipher_menu_displays_all_types_and_confirms_a_selection() {
+        let mut form = search_form(false);
+        assert!(form.handle_cipher_menu(KeyCode::Enter));
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| form.draw(frame)).unwrap();
+        let rendered = rendered_text(&terminal);
+        for suite in CipherSuite::value_variants() {
+            assert!(rendered.contains(suite.to_possible_value().unwrap().get_name()));
+        }
+        form.handle_cipher_menu(KeyCode::End);
+        form.handle_cipher_menu(KeyCode::Esc);
+        assert_eq!(form.value("cipher"), "ed25519");
+        form.handle_cipher_menu(KeyCode::Enter);
+        form.handle_cipher_menu(KeyCode::End);
+        form.handle_cipher_menu(KeyCode::Enter);
+        assert_eq!(form.value("cipher"), "ecdsa-p521");
+    }
+
+    #[test]
+    fn start_button_keeps_a_solid_background_when_unfocused() {
+        let button = Row::button("开始算号", Action::Start);
+        let backend = ratatui::backend::TestBackend::new(30, 2);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| button.draw(frame, Rect::new(0, 0, 20, 1), false))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(0, 0)].bg, Color::Cyan);
+        assert_eq!(buffer[(11, 0)].bg, Color::Cyan);
+        assert_eq!(buffer[(12, 0)].bg, Color::Reset);
     }
 
     #[test]
@@ -1082,7 +1279,11 @@ mod tests {
             form.edit(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
             form.insert(text);
         }
-        for id in ["cipher", "device", "quiet", "hide_secret", "direction"] {
+        form.focus = 0;
+        form.handle_cipher_menu(KeyCode::Enter);
+        form.handle_cipher_menu(KeyCode::Down);
+        form.handle_cipher_menu(KeyCode::Enter);
+        for id in ["device", "quiet", "hide_secret", "direction"] {
             form.rows
                 .iter_mut()
                 .find(|row| row.id == id)
