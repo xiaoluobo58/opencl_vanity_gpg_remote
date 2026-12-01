@@ -1,6 +1,8 @@
-# opencl_vanity_gpg
+# opencl_vanity_gpg_remote
 
-使用 GPU（OpenCL）快速生成带有“靓号”的 PGP 密钥！
+使用 GPU（OpenCL）快速生成带有“靓号”的 PGP 密钥！本Fork在原项目的基础上增加了远程计算的支持，你现在可以租用AutoDL等廉价GPU服务器来算号了！这不会泄露你的私钥，程序只会发送公钥给远端GPU就行计算。  
+
+本项目还增加了TUI支持，算号更加舒适便捷，运行```.\opencl_vanity_gpg.exe tui```以使用TUI模式。不加tui参数的话，则是和原版一样的运行方式
 
 “靓号”指的是带有连号等特定格式的密钥指纹或 ID（例如以 `77777777` 结尾），具体介绍和生成原理请参见：
 
@@ -47,7 +49,7 @@ GitHub Actions 有自动编译好的二进制文件。
 
 ### 部署远端 Worker
 
-首版使用一台远端机器上的一张 GPU。在 Linux GPU 主机上准备 OpenCL 驱动和开发库，然后在项目目录中构建。将二进制安装到 SSH 登录用户的 `~/.local/bin/opencl_vanity_gpg`。
+在 Linux GPU 主机上准备 OpenCL 驱动和开发库。将二进制安装到 SSH 登录用户的 `~/.local/bin/opencl_vanity_gpg`。
 
 ```sh
 cargo build --locked --release --no-default-features --features opencl
