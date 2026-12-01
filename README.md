@@ -2,9 +2,10 @@
 
 使用 GPU（OpenCL）快速生成带有“靓号”的 PGP 密钥！本Fork在原项目的基础上增加了远程计算的支持，你现在可以租用AutoDL等廉价GPU服务器来算号了！这不会泄露你的私钥，程序只会发送公钥给远端GPU进行计算。  
 
-本项目还增加了TUI之支持，算号更加舒适便捷，运行```.\opencl_vanity_gpg.exe tui```以使用TUI模式。不加tui参数的话，则是和原版一样的运行方式  
+本项目还增加了TUI之支持，算号更加舒适便捷，运行```.\opencl_vanity_gpg.exe tui```以使用TUI模式。不加```tui```参数的话，则是和原版一样的运行方式  
 
 <img width="1481" height="758" alt="SnowShot_2026-12-02_03-29-24" src="https://github.com/user-attachments/assets/92712cd1-ba88-4d7e-b924-d9627112ff4d" />  
+***
 “靓号”指的是带有连号等特定格式的密钥指纹或 ID（例如以 `77777777` 结尾），具体介绍和生成原理请参见：
 
 - [一位 PGP 进步青年的科学算号实践](https://www.douban.com/note/763978955/)
@@ -37,16 +38,6 @@ GitHub Actions 有自动编译好的二进制文件。
 .\opencl_vanity_gpg.exe tui
 ```
 
-用键盘选择 `Local` 或 `Remote`。`Local` 是默认选项，使用本机 OpenCL 设备。选 `Remote` 后，可用 Ctrl+V 粘贴整条 SSH 登录命令，例如 `ssh -p 12345 root@example.com`，然后按 Enter。命令也支持 SSH 别名及 `-i` 身份文件，含空格的路径加引号。系统 OpenSSH 在普通终端中进行验证。Windows 上看到密码提示后可直接输入或粘贴，密码输入隐藏。连接成功后，向导会沿用这个会话列出远端设备。
-
-如果连接失败，向导会显示 OpenSSH 的退出状态和最近的错误输出。用方向键或 Page Up、Page Down 滚动，按 Esc 返回连接表单，按 F2 再次打开错误详情。
-
-在「密钥类型」按 Enter 展开列表，用方向键选择并确认。填写「指纹后缀」和其他搜索设置，然后选择「开始算号」。本机输出目录留空时，向导使用当前目录下的 `./keys`。也可以单独执行「列出设备」。开始后，进度和结果会显示在普通终端。
-
-填写「目标结果数」可在达到指定数量后退出。留空会持续搜索。远端模式下，「达标后远端操作」默认为「保留实例」，也可以选「关闭远端实例」。
-
-最大时间范围默认留空，向导会显示「不限定时间范围可能导致密钥时间戳生成时间严重偏早」。本地留空时，每把候选密钥的搜索量由线程数、迭代次数和有效时间边界决定。远程留空时，每把候选密钥最多搜索 `2^29` 个时间戳。远程填 `0` 时只检查起点。
-
 ## 使用远端 GPU
 
 ### 部署远端 Worker
@@ -54,7 +45,6 @@ GitHub Actions 有自动编译好的二进制文件。
 在 Linux GPU 主机上准备 OpenCL 驱动和开发库。将二进制安装到 SSH 登录用户的 `~/.local/bin/opencl_vanity_gpg`。
 
 ```sh
-cargo build --locked --release --no-default-features --features opencl
 install -Dm755 target/release/opencl_vanity_gpg "$HOME/.local/bin/opencl_vanity_gpg"
 ```
 
