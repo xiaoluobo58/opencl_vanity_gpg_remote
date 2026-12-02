@@ -15,13 +15,11 @@ fn main() -> io::Result<()> {
         .windows(2)
         .any(|pair| pair[0] == "-p" && pair[1] == "12345"));
     assert!(args.iter().any(|arg| arg == "test@example.invalid"));
-    assert!(
-        args.windows(2)
-            .any(|pair| pair[0] == "worker" && pair[1] == "--stdio")
-            || args
-                .iter()
-                .any(|arg| arg.to_string_lossy().ends_with(" worker --stdio"))
-    );
+    let command = args.last().unwrap().to_str().unwrap();
+    assert!(command.starts_with("sh -c '"));
+    assert!(command.contains("$HOME/opencl_vanity_gpg_worker"));
+    assert!(command.contains("$HOME/.local/bin/opencl_vanity_gpg"));
+    assert!(command.contains(r#"exec "$worker" worker --stdio"#));
 
     if let Ok(status) = env::var("VANITY_TEST_SSH_EXIT") {
         if let Ok(diagnostics) = env::var("VANITY_TEST_SSH_STDERR") {

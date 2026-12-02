@@ -64,7 +64,7 @@ pub fn run() -> Result<()> {
                 "ssh",
                 "SSH 登录命令",
                 "",
-                "Ctrl+V 粘贴整条命令后按 Enter，例如 ssh -p 12345 root@example.com。留空连接 vanity-gpu。",
+                "先把 opencl_vanity_gpg_worker 上传到 SSH 用户主目录。Ctrl+V 粘贴 SSH 登录命令，Enter 连接。",
             )
             .with_placeholder("ssh vanity-gpu"),
             Row::button("连接并读取远端设备", Action::Connect),

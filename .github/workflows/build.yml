@@ -77,11 +77,13 @@ jobs:
 
       - name: Build Linux worker
         if: runner.os == 'Linux'
-        run: cargo build --locked --release --no-default-features --features opencl
+        run: |
+          cargo build --locked --release --no-default-features --features opencl
+          cp target/release/opencl_vanity_gpg target/release/opencl_vanity_gpg_worker
 
       - name: Upload Linux worker
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: opencl_vanity_gpg-worker-${{ steps.prepare.outputs.rust_arch }}
-          path: ${{ steps.build.outputs.executable }}
+          path: target/release/opencl_vanity_gpg_worker

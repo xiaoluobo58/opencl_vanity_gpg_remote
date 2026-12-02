@@ -44,10 +44,18 @@ GitHub Actions 有自动编译好的二进制文件。
 
 ### 部署远端 Worker
 
-在 Linux GPU 主机上准备 OpenCL 驱动和开发库。将二进制安装到 SSH 登录用户的 `~/.local/bin/opencl_vanity_gpg`。
+从 [GitHub Release](https://github.com/xiaoluobo58/opencl_vanity_gpg_remote/releases/latest) 下载 Windows 控制端 `opencl_vanity_gpg.exe` 和 Linux 专用 Worker `opencl_vanity_gpg_worker`。Worker 要求 **Linux x86-64、glibc 2.34 或更新版本、`libgcc_s.so.1`、`libOpenCL.so.1` 和能枚举目标 GPU 的 OpenCL 驱动**。已在 Debian（WSL）验证 Worker。其他发行版可以按这些条件检查兼容性，并用实际的 GPU 驱动验证。Linux 用户如需在本机算号，请用默认功能从源码构建完整版。
+
+1. 将 `opencl_vanity_gpg_worker` 原名上传到 **SSH 登录用户的主目录**。例如 `root` 登录时上传为 `/root/opencl_vanity_gpg_worker`。
+2. 用控制端打开 TUI，选择 `Remote` 并连接。控制端会通过 SSH 补上执行权限并直接启动 Worker。
+
+已有的 `~/.local/bin/opencl_vanity_gpg` 安装也可继续使用。
+
+也可以在有 OpenCL 开发库的 Linux 主机上从源码构建专用 Worker：
 
 ```sh
-install -Dm755 target/release/opencl_vanity_gpg "$HOME/.local/bin/opencl_vanity_gpg"
+cargo build --locked --release --no-default-features --features opencl
+cp target/release/opencl_vanity_gpg "$HOME/opencl_vanity_gpg_worker"
 ```
 
 本机会通过系统 OpenSSH 启动远端 `worker --stdio`。Worker 接收公钥指纹输入、搜索区间和匹配模式，返回命中的时间戳。GPG 私钥、随机种子和用户 ID 留在本机。控制端复算指纹并确认命中后，在本机重签并写入输出目录。

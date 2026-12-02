@@ -33,7 +33,22 @@ const CANDIDATE_THREADS_MAX: usize = 8;
 const PREFETCH_BATCHES: usize = 64;
 const SSH_DIAGNOSTIC_LIMIT: usize = 16 * 1024;
 const SSH_DIAGNOSTIC_WAIT: Duration = Duration::from_millis(300);
-const SSH_WORKER: &str = "~/.local/bin/opencl_vanity_gpg";
+// Keep stdout available for protocol frames after the SSH login.
+const SSH_WORKER_COMMAND: &str = r#"sh -c '
+worker="$HOME/opencl_vanity_gpg_worker"
+if [ ! -f "$worker" ]; then
+    worker="$HOME/.local/bin/opencl_vanity_gpg"
+fi
+if [ ! -f "$worker" ]; then
+    printf "Linux Worker not found. Upload opencl_vanity_gpg_worker to %s.\n" "$HOME" >&2
+    exit 127
+fi
+if [ ! -x "$worker" ] && ! chmod u+x -- "$worker"; then
+    printf "Cannot grant execute permission to the Linux Worker at %s.\n" "$worker" >&2
+    exit 126
+fi
+exec "$worker" worker --stdio
+'"#;
 const DEFAULT_SSH: &str = "vanity-gpu";
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
@@ -289,7 +304,7 @@ impl Session {
             .then(|| crate::windows_ssh::Askpass::configure(&mut command))
             .transpose()?;
         let mut child = command
-            .args(["--", &options.ssh, SSH_WORKER, "worker", "--stdio"])
+            .args(["--", &options.ssh, SSH_WORKER_COMMAND])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -442,17 +457,23 @@ impl Session {
         let mut message = format!("{error:#}");
         if let Some(status) = status {
             message.push_str(&format!("\nOpenSSH exit status: {status}"));
-            match status.code() {
-                Some(127) => message.push_str(&format!(
-                    "\nRemote Worker command not found: {SSH_WORKER} worker --stdio"
-                )),
-                Some(126) => message.push_str(&format!(
-                    "\nRemote Worker command could not be executed: {SSH_WORKER} worker --stdio"
-                )),
-                _ => {}
-            }
         }
         let stderr = diagnostic_text(&self.diagnostics.tail.lock().unwrap());
+        if stderr.contains("Linux Worker not found.") {
+            message = format!(
+                "请将 opencl_vanity_gpg_worker 上传到 SSH 登录用户的主目录，root 用户对应 /root。\n{message}"
+            );
+        } else if stderr.contains("libOpenCL.so.1")
+            && stderr.contains("cannot open shared object file")
+        {
+            message = format!(
+                "远端 Linux 缺少 OpenCL 加载库 libOpenCL.so.1。请在远端准备 OpenCL 运行环境。\n{message}"
+            );
+        } else if stderr.contains("GLIBC_") && stderr.contains("not found") {
+            message = format!(
+                "远端 Linux 的 glibc 版本与 Worker 不兼容。预编译版要求 x86-64 和 glibc 2.34 或以上。\n{message}"
+            );
+        }
         if stderr.contains("Incompatible protocol handshake") {
             message = format!(
                 "Windows 控制端和远端 Worker 的版本不匹配。请使用同一版本的两个二进制文件。\n{message}"

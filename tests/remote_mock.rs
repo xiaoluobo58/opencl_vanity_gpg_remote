@@ -325,7 +325,7 @@ fn reports_ssh_exit_and_stderr_before_the_worker_handshake() {
     let mock = Harness::new();
     let first = "ssh: authenticated to the remote host";
     let second = "worker could not start";
-    let last = "~/.local/bin/opencl_vanity_gpg: command not found";
+    let last = "Linux Worker not found. Upload opencl_vanity_gpg_worker to /home/test.";
     let diagnostics = format!("{first}\n{second}\n{last}");
     for _ in 0..4 {
         let child = mock
@@ -339,6 +339,7 @@ fn reports_ssh_exit_and_stderr_before_the_worker_handshake() {
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_ssh_exit_code(&stderr, "127");
+        assert!(stderr.contains("请将 opencl_vanity_gpg_worker 上传到 SSH 登录用户的主目录"));
         let reported_lines: Vec<_> = stderr.lines().map(str::trim).collect();
         assert!(
             reported_lines
