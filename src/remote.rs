@@ -29,6 +29,8 @@ use crate::{
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
 const CANDIDATE_POLL: Duration = Duration::from_millis(2);
+const CANDIDATE_THREADS_MAX: usize = 8;
+const PREFETCH_BATCHES: usize = 64;
 const SSH_DIAGNOSTIC_LIMIT: usize = 16 * 1024;
 const SSH_DIAGNOSTIC_WAIT: Duration = Duration::from_millis(300);
 const SSH_WORKER: &str = "~/.local/bin/opencl_vanity_gpg";
@@ -582,8 +584,8 @@ impl CandidateProducer {
         };
         let worker_count = thread::available_parallelism()
             .map_or(1, usize::from)
-            .min(WINDOW);
-        let (sender, batches) = mpsc::sync_channel(WINDOW);
+            .min(CANDIDATE_THREADS_MAX);
+        let (sender, batches) = mpsc::sync_channel(PREFETCH_BATCHES);
         let stopped = Arc::new(AtomicBool::new(false));
         let workers = (0..worker_count)
             .map(|_| {

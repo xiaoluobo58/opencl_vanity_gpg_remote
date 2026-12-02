@@ -52,7 +52,7 @@ install -Dm755 target/release/opencl_vanity_gpg "$HOME/.local/bin/opencl_vanity_
 
 本机会通过系统 OpenSSH 启动远端 `worker --stdio`。Worker 接收公钥指纹输入、搜索区间和匹配模式，返回命中的时间戳。GPG 私钥、随机种子和用户 ID 留在本机。控制端复算指纹并确认命中后，在本机重签并写入输出目录。
 
-远端搜索会自动按时间范围调整每批候选公钥的数量。较短的时间范围会把多把公钥合在一次 GPU 计算中，每把仍遵守设置的时间范围。Windows 控制端和 Linux Worker 需要使用同一协议版本。
+远端搜索会自动按时间范围调整每批候选公钥的数量。较短的时间范围会把多把公钥合在一次 GPU 计算中，每把仍遵守设置的时间范围。控制端最多同时发送 64 批未返回的任务，另在本机缓存最多 64 批已生成的候选。Windows 控制端和 Linux Worker 需要使用同一协议版本。
 
 默认构建包含本地、控制端和 Worker 功能。仅使用远程 GPU 的 Windows 电脑可以构建无需 OpenCL 的控制端。
 

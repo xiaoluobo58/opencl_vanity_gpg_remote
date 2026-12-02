@@ -3,13 +3,13 @@ use std::io::{ErrorKind, Read, Write};
 use anyhow::{ensure, Context, Result};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const MAX_INPUT: usize = 768;
 pub const MAX_BATCH_KEYS: usize = 128;
 pub const MAX_FRAME: usize = 4096 + MAX_BATCH_KEYS * (MAX_INPUT.div_ceil(3) * 4 + 3);
 #[cfg(feature = "controller")]
 pub const DEFAULT_COUNT: u64 = 1 << 29;
-pub const WINDOW: usize = 8;
+pub const WINDOW: usize = 64;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]

@@ -212,11 +212,11 @@ impl Harness {
         socket.set_read_timeout(Some(WAIT)).unwrap();
         assert_eq!(
             read_message(&mut socket),
-            json!({"type":"hello", "version":2})
+            json!({"type":"hello", "version":3})
         );
         send_message(
             &mut socket,
-            json!({"type":"hello", "version":2, "devices":["Mock GPU"]}),
+            json!({"type":"hello", "version":3, "devices":["Mock GPU"]}),
         );
         let settings = read_message(&mut socket);
         let mut fields = vec!["type", "device", "thread", "iteration", "future", "pattern"];
@@ -231,6 +231,40 @@ impl Harness {
         send_message(&mut socket, json!({"type":"ready"}));
         (running, socket, output_dir)
     }
+}
+
+#[test]
+fn fills_the_remote_window_and_refills_it_after_a_reply() {
+    let mock = Harness::new();
+    let (running, mut socket, output_dir) = mock.start("full-window", "ed25519", "*", "25");
+    let mut pending = Vec::new();
+    for id in 0..64 {
+        let (job, _) = read_job(&mut socket);
+        assert_eq!(job["id"], id);
+        pending.push(job);
+    }
+
+    socket
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    let error = socket.read(&mut [0]).unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    ));
+    socket.set_read_timeout(Some(WAIT)).unwrap();
+
+    reply_with_hits(&mut socket, &pending[0], &[]);
+    let (next, _) = read_job(&mut socket);
+    assert_eq!(next["id"], 64);
+    reply_with_hits(&mut socket, &pending[1], &[(127, BASE)]);
+    let output = running.output();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_dir(output_dir).unwrap().count(), 1);
 }
 
 #[test]
